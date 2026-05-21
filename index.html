@@ -1,0 +1,1544 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<title>ABA Bank - Mobile App</title>
+<link rel="icon" type="image/x-icon" href="preview.jpg">
+<link href="https://fonts.googleapis.com/css2?family=Battambang:wght@400;700&family=Poppins:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<!-- jsQR library for real QR code decoding from camera -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jsqr/1.4.0/jsQR.min.js"></script>
+<style>
+  :root {
+    --primary: #c8272d;
+    --primary-light: #e8474d;
+    --gold: #d4a843;
+    --bg: #f5f0e8;
+    --card-bg: #fffdf8;
+    --text-dark: #1a1208;
+    --text-mid: #5a4a2a;
+    --text-light: #9a8a6a;
+    --green: #2d8c4e;
+    --shadow: 0 4px 24px rgba(80,40,10,0.10);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: 'Poppins', 'Battambang', sans-serif;
+    background: linear-gradient(135deg, #f5f0e8 0%, #ede4d0 100%);
+    min-height: 100vh;
+    display: flex; align-items: center; justify-content: center;
+  }
+
+  /* ── Phone shell ── */
+  .phone {
+    width: 390px;
+    min-height: 844px;
+    background: var(--card-bg);
+
+    box-shadow: 0 32px 80px rgba(80,40,10,0.22), 0 2px 8px rgba(80,40,10,0.10);
+    overflow: hidden;
+    position: relative;
+    border: 3px solid #e0d5c0;
+    display: flex; flex-direction: column;
+  }
+
+  /* ── Status bar ── */
+  .status-bar {
+    background: #fff8ee;
+    padding: 12px 28px 6px;
+    display: flex; justify-content: space-between; align-items: center;
+    font-size: 12px; font-weight: 600; color: var(--text-dark);
+    flex-shrink: 0;
+  }
+
+  /* ── Screens ── */
+  .screen { display: none; flex-direction: column; flex: 1; overflow: hidden; }
+  .screen.active { display: flex; }
+  .scroll-body { overflow-y: auto; flex: 1; }
+  .scroll-body::-webkit-scrollbar { display: none; }
+
+  /* ══ SCAN SCREEN ══ */
+  #screen-scan {
+    background: #0a0a0a;
+    position: relative;
+  }
+  .scan-header {
+    position: absolute; top: 0; left: 0; right: 0; z-index: 10;
+    padding: 14px 20px;
+    display: flex; align-items: center; gap: 12px;
+    background: linear-gradient(to bottom, rgba(0,0,0,0.7), transparent);
+  }
+  .scan-close {
+    width: 36px; height: 36px; border-radius: 50%;
+    background: rgba(255,255,255,0.15); border: none; cursor: pointer;
+    color: #fff; font-size: 18px; display: flex; align-items: center; justify-content: center;
+    backdrop-filter: blur(4px);
+  }
+  .scan-title { color: #fff; font-size: 16px; font-weight: 700; }
+
+  /* Camera video */
+  #camera-video {
+    width: 100%; height: 100%;
+    object-fit: cover;
+    position: absolute; inset: 0;
+  }
+  #scan-canvas { display: none; }
+
+  /* Scan overlay */
+  .scan-overlay {
+    position: absolute; inset: 0; z-index: 5;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 0;
+  }
+  .scan-dim-top, .scan-dim-bottom, .scan-dim-left, .scan-dim-right {
+    position: absolute;
+    background: rgba(0,0,0,0.55);
+  }
+  .scan-dim-top { top: 0; left: 0; right: 0; height: calc(50% - 120px); }
+  .scan-dim-bottom { bottom: 0; left: 0; right: 0; height: calc(50% - 120px); }
+  .scan-dim-left { top: calc(50% - 120px); left: 0; width: calc(50% - 120px); height: 240px; }
+  .scan-dim-right { top: calc(50% - 120px); right: 0; width: calc(50% - 120px); height: 240px; }
+
+  /* QR frame corners */
+  .scan-frame {
+    position: absolute;
+    top: 50%; left: 50%;
+    transform: translate(-50%, -50%);
+    width: 240px; height: 240px;
+  }
+  .corner {
+    position: absolute;
+    width: 28px; height: 28px;
+    border-color: #fff;
+    border-style: solid;
+  }
+  .corner.tl { top: 0; left: 0; border-width: 4px 0 0 4px; border-radius: 6px 0 0 0; }
+  .corner.tr { top: 0; right: 0; border-width: 4px 4px 0 0; border-radius: 0 6px 0 0; }
+  .corner.bl { bottom: 0; left: 0; border-width: 0 0 4px 4px; border-radius: 0 0 0 6px; }
+  .corner.br { bottom: 0; right: 0; border-width: 0 4px 4px 0; border-radius: 0 0 6px 0; }
+
+  /* Laser scan line */
+  .scan-laser {
+    position: absolute;
+    left: 6px; right: 6px; height: 2px;
+    background: linear-gradient(90deg, transparent, var(--primary), #ff6b6b, var(--primary), transparent);
+    border-radius: 2px;
+    box-shadow: 0 0 8px rgba(200,39,45,0.8);
+    animation: laserScan 2s ease-in-out infinite;
+    top: 0;
+  }
+  @keyframes laserScan {
+    0%   { top: 6px; opacity: 1; }
+    48%  { opacity: 1; }
+    50%  { top: calc(100% - 8px); opacity: 0.8; }
+    98%  { opacity: 1; }
+    100% { top: 6px; opacity: 1; }
+  }
+
+  /* Scan status */
+  .scan-status {
+    position: absolute;
+    bottom: 120px; left: 20px; right: 20px;
+    display: flex; flex-direction: column; align-items: center; gap: 10px;
+    z-index: 10;
+  }
+  .scan-hint {
+    background: rgba(0,0,0,0.65); backdrop-filter: blur(8px);
+    color: #fff; padding: 10px 20px; border-radius: 20px;
+    font-size: 13px; font-weight: 500; text-align: center;
+    border: 1px solid rgba(255,255,255,0.12);
+  }
+  .scan-hint.error { background: rgba(200,39,45,0.75); }
+  .scan-hint.success { background: rgba(45,140,78,0.80); }
+
+  /* Scan Tools (Gallery & Flashlight) */
+  .scan-tools {
+    position: absolute; bottom: 30px; left: 0; right: 0; z-index: 10;
+    display: flex; justify-content: center; gap: 40px;
+  }
+  .scan-tool-item { display: flex; flex-direction: column; align-items: center; gap: 8px; cursor: pointer; }
+  .scan-tool-btn {
+    width: 48px; height: 48px; border-radius: 50%;
+    background: rgba(255,255,255,0.15); backdrop-filter: blur(8px);
+    border: 1.5px solid rgba(255,255,255,0.25);
+    display: flex; align-items: center; justify-content: center; color: #fff;
+    transition: all 0.2s;
+  }
+  .scan-tool-btn.active { background: rgba(255,255,255,0.4); color: var(--gold); border-color: var(--gold); }
+  .scan-tool-label { color: #fff; font-size: 11px; font-weight: 500; text-shadow: 0 1px 2px rgba(0,0,0,0.5); }
+
+  /* Manual entry button */
+  .scan-manual {
+    background: rgba(255,255,255,0.15); backdrop-filter: blur(8px);
+    color: #fff; border: 1.5px solid rgba(255,255,255,0.25);
+    padding: 10px 24px; border-radius: 24px;
+    font-size: 13px; font-weight: 600; cursor: pointer;
+    font-family: 'Poppins', 'Battambang', sans-serif;
+    transition: all 0.15s;
+  }
+  .scan-manual:hover { background: rgba(255,255,255,0.25); }
+
+  /* Camera permission denied */
+  .cam-denied {
+    position: absolute; inset: 0; z-index: 20;
+    display: none; flex-direction: column; align-items: center; justify-content: center;
+    background: #0a0a0a; gap: 14px; padding: 30px; text-align: center;
+  }
+  .cam-denied.show { display: flex; }
+  .cam-denied-icon { font-size: 56px; }
+  .cam-denied h3 { color: #fff; font-size: 18px; }
+  .cam-denied p { color: rgba(255,255,255,0.6); font-size: 13px; line-height: 1.6; }
+
+  /* ══ PAYMENT RESULT SCREEN ══ */
+  #screen-payment {
+    background: var(--card-bg);
+  }
+  .pay-header {
+    background: linear-gradient(160deg, #fff8ee 0%, #ffe8c0 100%);
+    padding: 16px 20px 22px;
+    display: flex; align-items: center; gap: 12px;
+    flex-shrink: 0;
+  }
+  .back-btn {
+    width: 36px; height: 36px; background: rgba(255,255,255,0.8);
+    border-radius: 50%; border: none; cursor: pointer; font-size: 18px;
+    display: flex; align-items: center; justify-content: center;
+    box-shadow: 0 2px 8px rgba(80,40,10,0.10); transition: transform 0.15s;
+  }
+  .back-btn:hover { transform: scale(1.1); }
+  .pay-header-title { font-size: 16px; font-weight: 700; color: var(--text-dark); }
+
+  .pay-body { padding: 20px; display: flex; flex-direction: column; gap: 16px; flex: 1; overflow-y: auto; }
+
+  /* Scanned info card */
+  .scanned-card {
+    background: linear-gradient(135deg, #fff8ee, #fef3d8);
+    border: 1.5px solid rgba(212,168,67,0.30);
+    border-radius: 24px; padding: 18px;
+    display: flex; flex-direction: column; gap: 10px;
+    box-shadow: var(--shadow);
+  }
+  .scanned-label { font-size: 11px; font-weight: 600; color: var(--text-light); text-transform: uppercase; letter-spacing: 0.5px; }
+  .scanned-name { font-size: 20px; font-weight: 700; color: var(--text-dark); }
+  .scanned-account { font-size: 13px; color: var(--text-mid); font-weight: 500; letter-spacing: 0.5px; }
+  .scanned-bank { display: inline-flex; align-items: center; gap: 6px; background: rgba(200,39,45,0.10); color: var(--primary); padding: 3px 10px; border-radius: 8px; font-size: 11px; font-weight: 700; }
+
+  /* Amount entry */
+  .amount-section { display: flex; flex-direction: column; gap: 10px; }
+  .amount-label-row { display: flex; justify-content: space-between; align-items: center; }
+  .amount-label { font-size: 12px; font-weight: 600; color: var(--text-mid); }
+  .currency-toggle { display: flex; background: #f5f0e8; border-radius: 10px; padding: 3px; gap: 2px; }
+  .cur-btn {
+    padding: 4px 12px; border-radius: 8px; border: none; cursor: pointer;
+    font-size: 11px; font-weight: 700; font-family: 'Poppins', 'Battambang', sans-serif;
+    color: var(--text-light); background: transparent; transition: all 0.15s;
+  }
+  .cur-btn.active { background: #fff; color: var(--primary); box-shadow: 0 1px 4px rgba(80,40,10,0.12); }
+
+  .big-amount-display {
+    background: #fff; border: 2px solid rgba(212,168,67,0.30);
+    border-radius: 24px; padding: 20px;
+    text-align: center; position: relative;
+    box-shadow: 0 2px 12px rgba(80,40,10,0.07);
+  }
+  .big-amount-cur { font-size: 13px; color: var(--text-light); font-weight: 600; margin-bottom: 4px; }
+  .big-amount-val { font-size: 42px; font-weight: 700; color: var(--text-dark); line-height: 1; min-height: 50px; }
+  .big-amount-val.has-value { color: var(--primary); }
+  .big-amount-usd { font-size: 13px; color: var(--text-light); margin-top: 4px; }
+
+  /* Numpad */
+  .numpad {
+    display: grid; grid-template-columns: repeat(3, 1fr);
+    gap: 16px; justify-items: center;
+  }
+  .num-key {
+    background: #f5f0e8; border: none; border-radius: 50%;
+    width: 72px; height: 72px; display: flex; align-items: center; justify-content: center;
+    font-size: 24px; font-weight: 600; color: var(--text-dark);
+    cursor: pointer; font-family: 'Poppins', 'Battambang', sans-serif;
+    transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+    box-shadow: 0 2px 6px rgba(80,40,10,0.07);
+  }
+  .num-key:hover { background: #fff; transform: scale(1.08); box-shadow: 0 8px 20px rgba(80,40,10,0.12); }
+  .num-key:active { transform: scale(0.92); background: rgba(212,168,67,0.30); }
+  .num-key.del { color: var(--primary); font-size: 18px; }
+
+  .pay-confirm-btn {
+    background: linear-gradient(135deg, var(--primary), var(--primary-light));
+    color: #fff; border: none; border-radius: 30px;
+    padding: 16px; font-size: 15px; font-weight: 700;
+    cursor: pointer; font-family: 'Poppins', 'Battambang', sans-serif;
+    box-shadow: 0 6px 20px rgba(200,39,45,0.30);
+    transition: all 0.15s; width: 100%;
+    display: flex; align-items: center; justify-content: center; gap: 8px;
+  }
+  .pay-confirm-btn:hover { transform: translateY(-2px); box-shadow: 0 10px 28px rgba(200,39,45,0.38); }
+  .pay-confirm-btn:disabled { opacity: 0.5; pointer-events: none; }
+
+  /* ══ SUCCESS SCREEN ══ */
+  #screen-success { background: var(--card-bg); }
+  .success-body {
+    flex: 1; display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    padding: 30px; gap: 16px; text-align: center;
+  }
+  .success-circle {
+    width: 110px; height: 110px; border-radius: 50%;
+    background: linear-gradient(135deg, var(--green), #1a5c32);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 50px;
+    box-shadow: 0 8px 32px rgba(45,140,78,0.35);
+    animation: popIn 0.4s cubic-bezier(0.34,1.56,0.64,1);
+  }
+  @keyframes popIn {
+    from { transform: scale(0); opacity: 0; }
+    to   { transform: scale(1); opacity: 1; }
+  }
+  .success-title { font-size: 24px; font-weight: 700; color: var(--text-dark); }
+  .success-msg { font-size: 14px; color: var(--text-light); line-height: 1.6; }
+  .success-amount-box {
+    background: linear-gradient(135deg, #fff8ee, #fef3d8);
+    border: 1.5px solid rgba(212,168,67,0.30);
+    border-radius: 24px; padding: 18px 24px; width: 100%;
+  }
+  .success-amount-label { font-size: 11px; color: var(--text-light); font-weight: 600; margin-bottom: 4px; }
+  .success-amount-val { font-size: 28px; font-weight: 700; color: var(--primary); }
+  .success-to { font-size: 13px; color: var(--text-mid); margin-top: 4px; }
+  .success-ref { font-size: 11px; color: var(--text-light); background: #f5f0e8; padding: 4px 12px; border-radius: 8px; }
+  .success-done-btn {
+    width: 100%; padding: 14px; border-radius: 30px; border: none;
+    background: linear-gradient(135deg, var(--primary), var(--primary-light));
+    color: #fff; font-size: 15px; font-weight: 700;
+    cursor: pointer; font-family: 'Poppins', 'Battambang', sans-serif;
+    box-shadow: 0 4px 16px rgba(200,39,45,0.28); transition: all 0.15s;
+  }
+  .success-done-btn:hover { transform: translateY(-2px); }
+  .success-scan-again {
+    background: none; border: 1.5px solid rgba(212,168,67,0.30);
+    color: var(--text-mid); padding: 12px; border-radius: 30px;
+    font-size: 14px; font-weight: 600; cursor: pointer; width: 100%;
+    font-family: 'Poppins', 'Battambang', sans-serif; transition: all 0.15s;
+  }
+  .success-scan-again:hover { background: rgba(212,168,67,0.08); }
+
+  /* HOME screen styles (abbreviated, same as before) */
+  #screen-home { background: var(--card-bg); }
+  .home-header {
+    background: linear-gradient(160deg, #fff8ee 0%, #ffe8c0 100%);
+    padding: 14px 22px 20px; position: relative; overflow: hidden; flex-shrink: 0;
+  }
+  .header-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
+  .header-user { display: flex; align-items: center; gap: 10px; }
+  .avatar {
+    width: 42px; height: 42px;
+    border-radius: 50%; object-fit: cover;
+    box-shadow: 0 2px 8px rgba(200,39,45,0.30);
+  }
+  .user-info h2 { font-size: 16px; font-weight: 700; color: var(--text-dark); }
+  .user-info p { font-size: 11px; color: var(--primary); font-weight: 500; cursor: pointer; }
+  .header-icons { display: flex; gap: 12px; }
+  .icon-btn {
+    width: 36px; height: 36px; background: rgba(255,255,255,0.8);
+    border-radius: 50%; border: none; display: flex; align-items: center; justify-content: center;
+    font-size: 16px; cursor: pointer; box-shadow: 0 2px 8px rgba(80,40,10,0.10); transition: transform 0.15s;
+  }
+  .icon-btn:hover { transform: scale(1.1); }
+  
+  /* ── Main Account Card ── */
+  .account-wrapper {
+    margin-top: 8px; margin-bottom: 4px;
+  }
+  .account-card {
+    width: 100%; border-radius: 28px; padding: 24px;
+    color: #fff; position: relative; overflow: hidden;
+    background: linear-gradient(135deg, #d32f2f 0%, #9a0007 100%);
+    box-shadow: 0 10px 28px rgba(200,39,45,0.35);
+  }
+  /* Premium card background circles */
+  .account-card::before {
+    content: ''; position: absolute; top: -50%; right: -20%;
+    width: 150px; height: 150px; border-radius: 50%;
+    background: rgba(255,255,255,0.08); z-index: 1;
+  }
+  .account-card::after {
+    content: ''; position: absolute; bottom: -30%; right: 10%;
+    width: 100px; height: 100px; border-radius: 50%;
+    background: rgba(255,255,255,0.08); z-index: 1;
+  }
+  .acc-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; position: relative; z-index: 2; }
+  .acc-type { font-size: 11px; font-weight: 600; opacity: 0.9; display: flex; align-items: center; gap: 6px; }
+  .acc-tag { background: rgba(255,255,255,0.25); font-size: 9px; padding: 2px 6px; border-radius: 6px; }
+  .acc-number { font-size: 12px; font-family: monospace; opacity: 0.85; }
+  .acc-body { position: relative; z-index: 2; }
+  .acc-bal-label { font-size: 10px; opacity: 0.85; margin-bottom: 2px; }
+  .acc-balance-wrapper { display: flex; align-items: center; justify-content: space-between; margin-bottom: 2px; }
+  .acc-amount { font-size: 32px; font-weight: 700; letter-spacing: -0.5px; display: flex; align-items: center; gap: 10px;}
+  .acc-sub { font-size: 12px; font-weight: 500; opacity: 0.9; }
+  .eye-btn { cursor: pointer; opacity: 0.8; transition: all 0.2s; background: rgba(255,255,255,0.2); border-radius: 50%; width: 28px; height: 28px; display: flex; align-items: center; justify-content: center; color: #fff; }
+  .eye-btn:hover { opacity: 1; background: rgba(255,255,255,0.3); }
+  .swap-btn { background: rgba(255,255,255,0.2); border: none; border-radius: 50%; width: 34px; height: 34px; color: #fff; font-size: 18px; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: all 0.3s ease; backdrop-filter: blur(4px); position: relative; z-index: 2; box-shadow: 0 2px 8px rgba(0,0,0,0.1); }
+  .swap-btn:hover { background: rgba(255,255,255,0.3); transform: rotate(180deg); }
+
+  .quick-actions { display: flex; gap: 10px; margin-top: 14px; }
+  .quick-btn {
+    flex: 1; display: flex; align-items: center; justify-content: center; gap: 6px;
+    padding: 12px 6px; border-radius: 30px; border: none; cursor: pointer;
+    font-size: 13px; font-weight: 600; font-family: 'Poppins', 'Battambang', sans-serif;
+    transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  }
+  .quick-btn:hover { transform: translateY(-4px) scale(1.02); box-shadow: 0 8px 20px rgba(0,0,0,0.08); }
+  .quick-btn.receive { background: linear-gradient(135deg, #e8f5ed, #c8edda); color: var(--green); border: 1.5px solid rgba(45,140,78,0.20); }
+  .quick-btn.send    { background: linear-gradient(135deg, #fff0f0, #ffe0e0); color: var(--primary); border: 1.5px solid rgba(200,39,45,0.18); }
+  .quick-btn.scan    { background: linear-gradient(135deg, #f0f0ff, #e0e0ff); color: #4040c0; border: 1.5px solid rgba(64,64,192,0.18); }
+  .services-grid {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; padding: 18px 18px 8px;
+  }
+  .service-item {
+    background: var(--card-bg); border-radius: 24px; border: 1.5px solid rgba(212,168,67,0.18);
+    padding: 14px 8px 10px; display: flex; flex-direction: column; align-items: center; gap: 6px;
+    cursor: pointer; box-shadow: 0 4px 12px rgba(80,40,10,0.04); transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  }
+  .service-item:hover { transform: translateY(-5px) scale(1.03); box-shadow: 0 12px 24px rgba(80,40,10,0.12); }
+  .service-icon { font-size: 26px; line-height: 1; width: 54px; height: 54px; border-radius: 50%; background: rgba(212,168,67,0.1); display: flex; align-items: center; justify-content: center; margin-bottom: 2px; transition: all 0.3s; }
+  .service-item:hover .service-icon { background: rgba(212,168,67,0.2); transform: scale(1.1); }
+  .service-label { font-size: 11px; font-weight: 600; color: var(--text-mid); text-align: center; }
+  .bottom-nav { background: #fff; border-top: 1.5px solid rgba(212,168,67,0.18); display: flex; padding: 8px 0 4px; flex-shrink: 0; }
+  .nav-item { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 3px; cursor: pointer; padding: 4px 0; transition: transform 0.15s; }
+  .nav-item:hover { transform: translateY(-2px); }
+  .nav-icon { font-size: 22px; }
+  .nav-label { font-size: 9px; font-weight: 600; color: var(--text-light); }
+  .nav-item.active .nav-label { color: var(--primary); }
+  .divider { height: 1px; background: rgba(212,168,67,0.15); margin: 0 18px; }
+  .section-header { display: flex; justify-content: space-between; align-items: center; padding: 4px 18px 10px; }
+  .section-title { font-size: 13px; font-weight: 700; color: var(--text-dark); }
+  .view-all { font-size: 11px; color: var(--primary); font-weight: 600; cursor: pointer; background: none; border: none; font-family: 'Poppins', 'Battambang', sans-serif; }
+  .gov-scroll { display: flex; gap: 10px; padding: 0 18px 18px; overflow-x: auto; scrollbar-width: none; }
+  .gov-scroll::-webkit-scrollbar { display: none; }
+  .gov-item { min-width: 76px; background: var(--card-bg); border-radius: 24px; border: 1.5px solid rgba(212,168,67,0.18); padding: 12px 8px; display: flex; flex-direction: column; align-items: center; gap: 6px; cursor: pointer; box-shadow: 0 4px 12px rgba(80,40,10,0.04); transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1); }
+  .gov-item:hover { transform: translateY(-4px) scale(1.05); box-shadow: 0 10px 20px rgba(80,40,10,0.1); }
+  .gov-icon { font-size: 24px; width: 48px; height: 48px; border-radius: 50%; background: rgba(212,168,67,0.1); display: flex; align-items: center; justify-content: center; margin-bottom: 2px; }
+  .gov-label { font-size: 9px; font-weight: 600; color: var(--text-mid); text-align: center; line-height: 1.3; }
+
+  /* ── PIN Screen ── */
+  #screen-pin { background: var(--card-bg); }
+  .pin-body { display: flex; flex-direction: column; align-items: center; flex: 1; padding-top: 40px; }
+  .pin-icon { font-size: 48px; margin-bottom: 16px; }
+  .pin-title { font-size: 16px; font-weight: 600; color: var(--text-dark); margin-bottom: 24px; }
+  .pin-dots { display: flex; gap: 16px; margin-bottom: 40px; }
+  .pin-dot { width: 16px; height: 16px; border-radius: 50%; border: 2px solid rgba(212,168,67,0.8); transition: all 0.2s; }
+  .pin-dot.filled { background: var(--primary); border-color: var(--primary); }
+  .pin-error { animation: pinShake 0.4s; }
+  @keyframes pinShake {
+    0%, 100% { transform: translateX(0); }
+    25% { transform: translateX(-10px); }
+    50% { transform: translateX(10px); }
+    75% { transform: translateX(-10px); }
+  }
+
+  /* ── Accounts Page ── */
+  #screen-accounts { background: var(--bg); }
+  .accounts-total { text-align: center; margin: 10px 0 20px; }
+  .accounts-total-lbl { font-size: 12px; color: var(--text-mid); font-weight: 600; margin-bottom: 4px; }
+  .accounts-total-val { font-size: 32px; font-weight: 700; color: var(--text-dark); letter-spacing: -0.5px; }
+  .acc-item { border-radius: 24px; padding: 22px 24px; color: #fff; position: relative; overflow: hidden; box-shadow: 0 6px 16px rgba(80,40,10,0.12); margin-bottom: 16px; transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1); cursor: pointer; }
+  .acc-item:hover { transform: translateY(-4px) scale(1.01); box-shadow: 0 12px 28px rgba(80,40,10,0.25); }
+  .acc-item::before { content:''; position:absolute; top:-40px; right:-20px; width:120px; height:120px; border-radius:50%; background:rgba(255,255,255,0.08); z-index: 1; }
+  .acc-item-top { display: flex; justify-content: space-between; font-size: 12px; opacity: 0.9; margin-bottom: 10px; font-weight: 500; position: relative; z-index: 2; }
+  .acc-item-val { font-size: 24px; font-weight: 700; position: relative; z-index: 2; }
+  .create-acc-btn { width: 100%; background: linear-gradient(135deg, var(--primary), var(--primary-light)); color: #fff; border: none; border-radius: 30px; padding: 16px; font-size: 15px; font-weight: 700; cursor: pointer; font-family: 'Poppins', 'Battambang', sans-serif; box-shadow: 0 6px 20px rgba(200,39,45,0.30); transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1); display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 10px; }
+  .create-acc-btn:hover { transform: translateY(-2px); box-shadow: 0 10px 28px rgba(200,39,45,0.38); }
+
+  /* ── Cards Page ── */
+  #screen-cards { background: var(--bg); }
+  .cards-slider { display: flex; gap: 16px; padding: 20px; overflow-x: auto; scrollbar-width: none; scroll-snap-type: x mandatory; }
+  .cards-slider::-webkit-scrollbar { display: none; }
+  .v-card { min-width: 290px; height: 180px; border-radius: 28px; padding: 24px; color: #fff; position: relative; overflow: hidden; box-shadow: 0 10px 24px rgba(0,0,0,0.15); display: flex; flex-direction: column; justify-content: space-between; scroll-snap-align: center; }
+  .v-card.visa { background: linear-gradient(135deg, #1a1f71, #00529b); }
+  .v-card.mastercard { background: linear-gradient(135deg, #232526, #414345); }
+  .v-card::before { content:''; position:absolute; top:-50px; right:-20px; width:150px; height:150px; border-radius:50%; background:rgba(255,255,255,0.06); z-index:1; pointer-events:none; }
+  .v-card-top { display: flex; justify-content: space-between; align-items: flex-start; z-index: 2; position: relative; }
+  .v-card-chip { width: 38px; height: 28px; background: linear-gradient(135deg, #ffd700, #daa520); border-radius: 6px; position: relative; overflow: hidden; opacity: 0.9; }
+  .v-card-chip::after { content:''; position:absolute; top:20%; bottom:20%; left:25%; right:25%; border: 1.5px solid rgba(0,0,0,0.15); border-radius: 2px; }
+  .v-card-logo { font-size: 20px; font-weight: 800; font-style: italic; letter-spacing: 1px; }
+  .v-card-number { font-size: 20px; font-family: monospace; letter-spacing: 2px; z-index: 2; position: relative; text-shadow: 0 2px 4px rgba(0,0,0,0.2); margin-top: 10px; }
+  .v-card-bottom { display: flex; justify-content: space-between; align-items: flex-end; z-index: 2; position: relative; }
+  .v-card-label { font-size: 9px; opacity: 0.7; margin-bottom: 2px; text-transform: uppercase; letter-spacing: 0.5px; }
+  .v-card-value { font-size: 13px; font-weight: 600; text-shadow: 0 1px 2px rgba(0,0,0,0.2); text-transform: uppercase; }
+  .card-actions { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; padding: 0 20px 20px; }
+  .c-action-btn { background: var(--card-bg); border-radius: 24px; padding: 14px 6px; display: flex; flex-direction: column; align-items: center; gap: 8px; cursor: pointer; box-shadow: 0 4px 12px rgba(80,40,10,0.05); transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1); }
+  .c-action-btn:hover { transform: translateY(-4px) scale(1.03); box-shadow: 0 8px 20px rgba(80,40,10,0.1); }
+  .c-action-icon { font-size: 20px; width: 46px; height: 46px; border-radius: 50%; background: #f5f0e8; display: flex; align-items: center; justify-content: center; transition: all 0.3s; }
+  .c-action-btn:hover .c-action-icon { background: #fff; transform: scale(1.1); }
+  .c-action-lbl { font-size: 10px; font-weight: 600; color: var(--text-mid); text-align: center; }
+  .card-history { padding: 0 20px 20px; }
+  .ch-header { font-size: 14px; font-weight: 700; color: var(--text-dark); margin-bottom: 12px; }
+  .ch-item { display: flex; justify-content: space-between; align-items: center; background: #fff; padding: 14px 16px; border-radius: 24px; margin-bottom: 10px; box-shadow: 0 4px 12px rgba(80,40,10,0.03); cursor: pointer; transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1); }
+  .ch-item:hover { transform: scale(0.97); box-shadow: 0 2px 8px rgba(80,40,10,0.08); }
+  .ch-info { display: flex; align-items: center; gap: 12px; }
+  .ch-icon { width: 44px; height: 44px; border-radius: 50%; background: #f5f0e8; display: flex; align-items: center; justify-content: center; font-size: 18px; }
+  .ch-desc h4 { font-size: 13px; color: var(--text-dark); margin-bottom: 2px; }
+  .ch-desc p { font-size: 11px; color: var(--text-light); }
+  .ch-amount { font-size: 14px; font-weight: 700; color: var(--text-dark); }
+
+  /* ── Receive Page ── */
+  #screen-receive { background: var(--bg); }
+  .receive-card { background: #fff; border-radius: 32px; padding: 40px 20px; box-shadow: 0 10px 30px rgba(80,40,10,0.08); text-align: center; margin: 20px; transition: transform 0.3s ease; }
+  .receive-name { font-size: 18px; font-weight: 700; color: var(--text-dark); margin-bottom: 4px; }
+  .receive-hint { font-size: 13px; color: var(--text-light); margin-bottom: 24px; }
+  .receive-qr { width: 100%; max-width: 260px; border-radius: 24px; border: 1.5px solid rgba(212,168,67,0.2); padding: 14px; margin-bottom: 24px; box-shadow: 0 8px 24px rgba(0,0,0,0.06); }
+  .receive-acc { background: #f5f0e8; color: var(--text-mid); font-family: monospace; font-size: 16px; padding: 16px; border-radius: 20px; font-weight: 600; letter-spacing: 1px; display: inline-block; }
+
+  /* ── Favorites Page ── */
+  #screen-favorites { background: var(--bg); }
+  .fav-list { padding: 20px; display: flex; flex-direction: column; gap: 12px; }
+  .fav-item { background: #fff; border-radius: 24px; padding: 16px; display: flex; align-items: center; gap: 14px; box-shadow: 0 4px 12px rgba(80,40,10,0.04); cursor: pointer; transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1); }
+  .fav-item:hover { transform: scale(0.97) translateX(4px); box-shadow: 0 8px 20px rgba(80,40,10,0.08); }
+  .fav-avatar { width: 52px; height: 52px; border-radius: 50%; background: linear-gradient(135deg, #f5f0e8, #e0d5c0); display: flex; align-items: center; justify-content: center; font-size: 20px; font-weight: 700; color: var(--primary); flex-shrink: 0; }
+  .fav-info { flex: 1; }
+  .fav-name { font-size: 15px; font-weight: 700; color: var(--text-dark); margin-bottom: 2px; }
+  .fav-acc { font-size: 12px; color: var(--text-mid); font-family: monospace; }
+  .fav-bank { font-size: 10px; color: var(--text-light); font-weight: 600; text-transform: uppercase; display: inline-block; background: rgba(0,0,0,0.05); padding: 2px 6px; border-radius: 4px; margin-top: 4px; }
+  .fav-add { background: var(--card-bg); border: 2px dashed rgba(212,168,67,0.4); border-radius: 24px; padding: 18px; text-align: center; cursor: pointer; color: var(--text-dark); font-weight: 600; font-size: 14px; margin: 0 20px 20px; transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1); }
+  .fav-add:hover { background: #fff8ee; border-color: var(--primary); color: var(--primary); }
+
+  /* ── Promotions Slider ── */
+  .promo-slider {
+    display: flex; gap: 14px; padding: 0 18px 18px;
+    overflow-x: auto; scrollbar-width: none;
+    scroll-behavior: smooth;
+    scroll-snap-type: x mandatory;
+  }
+  .promo-slider::-webkit-scrollbar { display: none; }
+  .promo-card {
+    min-width: 260px; height: 120px;
+    border-radius: 24px; position: relative; overflow: hidden;
+    padding: 16px; color: #fff;
+    display: flex; flex-direction: column; justify-content: flex-end;
+    box-shadow: 0 6px 16px rgba(80,40,10,0.15);
+    flex-shrink: 0; cursor: pointer;
+    scroll-snap-align: start;
+    transition: transform 0.2s ease, box-shadow 0.2s ease;
+  }
+  .promo-card:hover {
+    transform: translateY(-5px) scale(1.02);
+    box-shadow: 0 12px 28px rgba(80,40,10,0.25);
+  }
+  .promo-card h3 { font-size: 16px; font-weight: 700; margin-bottom: 4px; position: relative; z-index: 2; }
+  .promo-card p { font-size: 11px; font-weight: 500; opacity: 0.9; position: relative; z-index: 2; }
+  
+  /* Animated Shine Effect for Promotions */
+  .promo-card::after {
+    content: ''; position: absolute; top: 0; left: -100%;
+    width: 50%; height: 100%;
+    background: linear-gradient(to right, rgba(255,255,255,0) 0%, rgba(255,255,255,0.25) 50%, rgba(255,255,255,0) 100%);
+    transform: skewX(-25deg);
+    animation: shine 3.5s infinite;
+    z-index: 1;
+  }
+  @keyframes shine {
+    0% { left: -100%; }
+    20% { left: 200%; }
+    100% { left: 200%; }
+  }
+
+  /* Toast */
+  .toast {
+    position: fixed; bottom: 30px; left: 50%; transform: translateX(-50%);
+    background: #1a1208; color: #fff; padding: 10px 22px; border-radius: 30px;
+    font-size: 13px; font-weight: 600; z-index: 500; opacity: 0; transition: opacity 0.3s;
+    pointer-events: none; white-space: nowrap;
+  }
+  .toast.show { opacity: 1; }
+
+  /* Modal */
+  .modal-overlay {
+    position: fixed; inset: 0; background: rgba(26,18,8,0.55); z-index: 300;
+    display: none; align-items: center; justify-content: center; backdrop-filter: blur(4px);
+  }
+  .modal-overlay.open { display: flex; }
+  .modal {
+    background: var(--card-bg); border-radius: 32px; padding: 32px 24px; width: 340px;
+    box-shadow: 0 20px 60px rgba(26,18,8,0.30); text-align: center;
+    animation: slideUp 0.3s ease;
+  }
+  @keyframes slideUp { from { transform: translateY(30px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+  .modal-icon { font-size: 52px; margin-bottom: 10px; }
+  .modal-title { font-size: 18px; font-weight: 700; color: var(--text-dark); margin-bottom: 6px; }
+  .modal-msg { font-size: 13px; color: var(--text-light); line-height: 1.6; margin-bottom: 20px; white-space: pre-line; }
+  .modal-actions { display: flex; gap: 10px; }
+  .action-btn { flex: 1; padding: 14px; border-radius: 30px; border: none; font-size: 14px; font-weight: 700; cursor: pointer; font-family: 'Poppins', 'Battambang', sans-serif; transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1); }
+  .action-btn.primary { background: linear-gradient(135deg, var(--primary), var(--primary-light)); color: #fff; box-shadow: 0 4px 14px rgba(200,39,45,0.28); }
+  .action-btn.primary:hover { transform: translateY(-3px); box-shadow: 0 8px 20px rgba(200,39,45,0.35); }
+  .action-btn.secondary { background: #f5f0e8; color: var(--text-mid); }
+</style>
+</head>
+<body>
+
+<div class="phone">
+  <!-- Status bar -->
+  
+
+  <!-- ══════════════════════════════
+       SCAN SCREEN (opens on load)
+  ══════════════════════════════════ -->
+  <div class="screen" id="screen-scan">
+    <!-- Live camera feed -->
+    <video id="camera-video" autoplay playsinline muted></video>
+    <canvas id="scan-canvas"></canvas>
+
+    <!-- Top header -->
+    <div class="scan-header">
+      <button class="scan-close" onclick="goTo('home'); stopCamera()">✕</button>
+      <span class="scan-title">Scan QR to Pay</span>
+    </div>
+
+    <!-- Dimmed overlay with frame -->
+    <div class="scan-overlay">
+      <div class="scan-dim-top"></div>
+      <div class="scan-dim-bottom"></div>
+      <div class="scan-dim-left"></div>
+      <div class="scan-dim-right"></div>
+      <div class="scan-frame">
+        <div class="corner tl"></div>
+        <div class="corner tr"></div>
+        <div class="corner bl"></div>
+        <div class="corner br"></div>
+        <div class="scan-laser" id="scan-laser"></div>
+      </div>
+    </div>
+
+    <!-- Status / hint text -->
+    <div class="scan-status">
+      <div class="scan-hint" id="scan-hint">Point camera at a QR code</div>
+      <button class="scan-manual" onclick="openManualEntry()">Enter details manually</button>
+    </div>
+
+    <!-- Additional Tools: Gallery & Flashlight -->
+    <div class="scan-tools">
+      <input type="file" id="qr-upload" accept="image/*" style="display: none;" onchange="handleImageUpload(event)">
+      <div class="scan-tool-item" onclick="document.getElementById('qr-upload').click()">
+        <div class="scan-tool-btn">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle><polyline points="21 15 16 10 5 21"></polyline></svg>
+        </div>
+        <div class="scan-tool-label">Gallery</div>
+      </div>
+      <div class="scan-tool-item" onclick="toggleFlashlight()">
+        <div class="scan-tool-btn" id="torch-btn">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg>
+        </div>
+        <div class="scan-tool-label">Flashlight</div>
+      </div>
+    </div>
+
+    <!-- Camera denied message -->
+    <div class="cam-denied" id="cam-denied">
+      <div class="cam-denied-icon">
+        <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"></rect><rect x="14" y="3" width="7" height="7"></rect><rect x="14" y="14" width="7" height="7"></rect><rect x="3" y="14" width="7" height="7"></rect></svg>
+      </div>
+      <h3>Camera Access Needed</h3>
+      <p>Please allow camera permission in your browser settings to scan QR codes.</p>
+      <button class="scan-manual" onclick="openManualEntry()" style="margin-top:8px;">Enter details manually instead</button>
+      <button class="scan-manual" onclick="startCamera()" style="margin-top:6px;">Try Again</button>
+    </div>
+  </div>
+
+  <!-- ══════════════════════════════
+       HOME SCREEN
+  ══════════════════════════════════ -->
+  <div class="screen active" id="screen-home">
+    <div class="scroll-body">
+      <div class="home-header">
+        <div class="header-top">
+          <div class="header-user">
+            <img src="bin.png" alt="Profile" class="avatar">
+            <div class="user-info">
+              <h2>Nguon yongbin</h2>
+              <p onclick="showToast('👤 Profile opened')">View Profile ›</p>
+            </div>
+          </div>
+          <div class="header-icons">
+            <button class="icon-btn" onclick="showToast('🔔 No new notifications')">🔔</button>
+            <button class="icon-btn" onclick="goTo('receive')" title="My QR">
+              <img src="qr.png" alt="QR" style="width: 22px; height: 22px; object-fit: cover; border-radius: 4px;">
+            </button>
+          </div>
+        </div>
+        
+        <!-- MAIN ACCOUNT CARD -->
+        <div class="account-wrapper">
+          <!-- Card 1: Default KHR -->
+          <div class="account-card">
+            <div class="acc-header">
+              <div class="acc-type"><span class="acc-tag">Default</span> Daily Expense</div>
+              <div class="acc-number">001 234 567</div>
+            </div>
+            <div class="acc-body">
+              <div class="acc-bal-label">Available Balance</div>
+              <div class="acc-balance-wrapper">
+                <div class="acc-amount">
+                  <span class="bal-val" id="primary-bal">៛ 61,500,000</span> 
+                  <div class="eye-btn" id="eye-btn" onclick="toggleBalance()">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+                  </div>
+                </div>
+                <button class="swap-btn" onclick="swapCurrency()" title="Swap Currency">⇄</button>
+              </div>
+              <div class="acc-sub bal-sub" id="secondary-bal">≈ $15,000.00 USD</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- QUICK ACTIONS -->
+        
+      </div>
+
+      <div class="services-grid">
+        <div class="service-item" onclick="requirePin('accounts')"><div class="service-icon">🏦</div><div class="service-label">Accounts</div></div>
+        <div class="service-item" onclick="goTo('cards')"><div class="service-icon">💳</div><div class="service-label">Cards</div></div>
+        <div class="service-item" onclick="showToast('💸 Payments')"><div class="service-icon">👑</div><div class="service-label">Payments</div></div>
+        <div class="service-item" onclick="requirePin('scan')"><div class="service-icon">🦅</div><div class="service-label">ABA Scan</div></div>
+        <div class="service-item" onclick="goTo('favorites')"><div class="service-icon">🎯</div><div class="service-label">Favorites</div></div>
+        <div class="service-item" onclick="showToast('🔄 Transfers')"><div class="service-icon">🐉</div><div class="service-label">Transfers</div></div>
+      </div>
+
+      <!-- PROMOTIONS SECTION -->
+      <div class="divider"></div>
+      <div class="section-header" style="padding-top:14px;">
+        <span class="section-title">Special Promotions</span>
+      </div>
+      <div class="promo-slider">
+        <div class="promo-card" style="background: linear-gradient(to top, rgba(0,0,0,0.8) 0%, rgba(0,0,0,0.1) 80%), url('leg.png') center/cover;" onclick="showToast('🎉 Legend Cinema Promo!')">
+          <h3>Legend Cinema 🎬</h3>
+          <p>ទស្សនាភាពយន្តថ្មីៗជាមួយប្រម៉ូតសិនពិសេស</p>
+        </div>
+        <div class="promo-card" style="background: linear-gradient(to top, rgba(0,0,0,0.85) 0%, rgba(0,0,0,0.1) 90%), url('new.png') center/cover;" onclick="showToast('📰 ព័ត៌មានអន្តរជាតិ')">
+          <h3>ព័ត៌មានសង្គ្រាម ⚔️</h3>
+          <p>សង្គ្រាមព្រំដែនដែលថៃជាអ្នកបង្កមុខ</p>
+        </div>
+        <div class="promo-card" style="background: linear-gradient(to top, rgba(0,0,0,0.8) 0%, rgba(0,0,0,0.1) 80%), url('saby.png') center/cover;" onclick="showToast('🎟️ Sabay Cinema Event!')">
+          <h3>Sabay Cinema 🍿</h3>
+          <p>ចូលរួមព្រឹត្តិការណ៍សម្ពោធរឿងថ្មី</p>
+        </div>
+      </div>
+
+      <div class="divider"></div>
+      <div class="section-header" style="padding-top:14px;">
+        <span class="section-title">Government Services</span>
+        <button class="view-all">VIEW ALL ›</button>
+      </div>
+      <div class="gov-scroll">
+        <div class="gov-item" onclick="showToast('🚌 PPSHV')"><div class="gov-icon">🚌</div><div class="gov-label">PPSHV Expressw.</div></div>
+        <div class="gov-item" onclick="showToast('🚗 Road Tax')"><div class="gov-icon">🚗</div><div class="gov-label">Road Tax</div></div>
+        <div class="gov-item" onclick="showToast('📋 License')"><div class="gov-icon">📋</div><div class="gov-label">License & Business</div></div>
+        <div class="gov-item" onclick="showToast('🏥 NSSF')"><div class="gov-icon">🏥</div><div class="gov-label">NSSF</div></div>
+        <div class="gov-item" onclick="showToast('📱 Mobile')"><div class="gov-icon">📱</div><div class="gov-label">Mobile Phone</div></div>
+      </div>
+    </div>
+    
+  </div>
+
+  <!-- ══════════════════════════════
+       PIN SCREEN
+  ══════════════════════════════════ -->
+  <div class="screen" id="screen-pin">
+    <div class="pay-header">
+      <button class="back-btn" onclick="goBack()">←</button>
+      <span class="pay-header-title">Security</span>
+    </div>
+    <div class="pin-body">
+      <div class="pin-icon">🔒</div>
+      <div class="pin-title">Enter your 4-digit PIN</div>
+      <div class="pin-dots" id="pin-dots">
+        <div class="pin-dot"></div>
+        <div class="pin-dot"></div>
+        <div class="pin-dot"></div>
+        <div class="pin-dot"></div>
+      </div>
+      <div class="numpad" style="width: 100%; padding: 20px; margin-top: 60px; padding-bottom: 40px;">
+        <button class="num-key" onclick="pinNumPress('1')">1</button>
+        <button class="num-key" onclick="pinNumPress('2')">2</button>
+        <button class="num-key" onclick="pinNumPress('3')">3</button>
+        <button class="num-key" onclick="pinNumPress('4')">4</button>
+        <button class="num-key" onclick="pinNumPress('5')">5</button>
+        <button class="num-key" onclick="pinNumPress('6')">6</button>
+        <button class="num-key" onclick="pinNumPress('7')">7</button>
+        <button class="num-key" onclick="pinNumPress('8')">8</button>
+        <button class="num-key" onclick="pinNumPress('9')">9</button>
+        <div></div>
+        <button class="num-key" onclick="pinNumPress('0')">0</button>
+        <button class="num-key del" onclick="pinNumDel()">⌫</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ══════════════════════════════
+       RECEIVE SCREEN (My QR)
+  ══════════════════════════════════ -->
+  <div class="screen" id="screen-receive">
+    <div class="pay-header">
+      <button class="back-btn" onclick="goTo('home')">←</button>
+      <span class="pay-header-title">My QR</span>
+    </div>
+    <div class="scroll-body">
+      <div class="receive-card">
+        <div class="receive-name">Nguon Yongbin</div>
+        <div class="receive-hint">Scan this QR code to pay me</div>
+        <img src="qr.png" alt="My QR Code" class="receive-qr">
+        <div class="receive-acc">001 234 567</div>
+      </div>
+      <div style="padding: 0 20px;">
+        <button class="pay-confirm-btn" onclick="showToast('✅ QR Saved to Gallery!')">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-right: 8px;"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+          Save to Gallery
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ══════════════════════════════
+       FAVORITES SCREEN
+  ══════════════════════════════════ -->
+  <div class="screen" id="screen-favorites">
+    <div class="pay-header">
+      <button class="back-btn" onclick="goTo('home')">←</button>
+      <span class="pay-header-title">Favorite Transfers</span>
+    </div>
+    <div class="scroll-body">
+      <div class="fav-list">
+        <div class="fav-item" onclick="payFavorite('Mom 👩‍👦', '002 345 678', 'ABA Bank')">
+          <div class="fav-avatar" style="color: #d32f2f;">M</div>
+          <div class="fav-info">
+            <div class="fav-name">Mom 👩‍👦</div>
+            <div class="fav-acc">002 345 678</div>
+            <div class="fav-bank">ABA Bank</div>
+          </div>
+          <div style="color: var(--primary); font-size: 18px;">↗</div>
+        </div>
+        <div class="fav-item" onclick="payFavorite('Dara Sok', '001 999 888', 'ABA Bank')">
+          <div class="fav-avatar" style="color: #1a5c32;">D</div>
+          <div class="fav-info">
+            <div class="fav-name">Dara Sok</div>
+            <div class="fav-acc">001 999 888</div>
+            <div class="fav-bank">ABA Bank</div>
+          </div>
+          <div style="color: var(--primary); font-size: 18px;">↗</div>
+        </div>
+        <div class="fav-item" onclick="payFavorite('Landlord 🏠', '010 112 233', 'Acleda Bank')">
+          <div class="fav-avatar" style="color: #5a4a2a;">L</div>
+          <div class="fav-info">
+            <div class="fav-name">Landlord 🏠</div>
+            <div class="fav-acc">010 112 233</div>
+            <div class="fav-bank">Acleda Bank</div>
+          </div>
+          <div style="color: var(--primary); font-size: 18px;">↗</div>
+        </div>
+      </div>
+      <div class="fav-add" onclick="showToast('⭐ Add new favorite account')">+ Add New Favorite</div>
+    </div>
+  </div>
+
+  <!-- ══════════════════════════════
+       ACCOUNTS SCREEN
+  ══════════════════════════════════ -->
+  <div class="screen" id="screen-accounts">
+    <div class="pay-header">
+      <button class="back-btn" onclick="goTo('home')">←</button>
+      <span class="pay-header-title">My Accounts</span>
+    </div>
+    <div class="scroll-body" style="padding: 20px;">
+      
+      <div class="accounts-total">
+        <div class="accounts-total-lbl">Total Balance</div>
+        <div class="accounts-total-val">≈ $1,200.00</div>
+      </div>
+
+      <div class="acc-item" style="background: linear-gradient(135deg, #d32f2f, #9a0007);" onclick="showToast('Default Account Details')">
+        <div class="acc-item-top">
+          <span>Default Daily Expense KHR</span>
+          <span style="font-family: monospace;">001 234 567</span>
+        </div>
+        <div class="acc-item-val">៛ 2,450,000</div>
+      </div>
+
+      <div class="acc-item" style="background: linear-gradient(135deg, #1c2833, #000000);" onclick="showToast('Salary Account Details')">
+        <div class="acc-item-top">
+          <span>Salary USD</span>
+          <span style="font-family: monospace;">001 987 654</span>
+        </div>
+        <div class="acc-item-val">$ 600.00</div>
+      </div>
+
+      <div class="acc-item" style="background: linear-gradient(135deg, var(--green), #1a5c32);" onclick="showToast('Savings Account Details')">
+        <div class="acc-item-top">
+          <span>Savings Plus USD</span>
+          <span style="font-family: monospace;">002 111 222</span>
+        </div>
+        <div class="acc-item-val">$ 0.00</div>
+      </div>
+
+      <button class="create-acc-btn" onclick="showToast('Open New Account Form')">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+        Create New Account
+      </button>
+    </div>
+  </div>
+
+  <!-- ══════════════════════════════
+       CARDS SCREEN
+  ══════════════════════════════════ -->
+  <div class="screen" id="screen-cards">
+    <div class="pay-header">
+      <button class="back-btn" onclick="goTo('home')">←</button>
+      <span class="pay-header-title">My Cards</span>
+    </div>
+    <div class="scroll-body">
+      
+      <!-- Cards Slider -->
+      <div class="cards-slider">
+        <!-- Virtual Visa Card -->
+        <div class="v-card visa">
+          <div class="v-card-top">
+            <div class="v-card-chip"></div>
+            <div class="v-card-logo">VISA</div>
+          </div>
+          <div class="v-card-number">**** **** **** 4092</div>
+          <div class="v-card-bottom">
+            <div>
+              <div class="v-card-label">Card Holder</div>
+              <div class="v-card-value">NGUON YONGBIN</div>
+            </div>
+            <div>
+              <div class="v-card-label">Expires</div>
+              <div class="v-card-value">12/28</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Virtual Mastercard -->
+        <div class="v-card mastercard">
+          <div class="v-card-top">
+            <div class="v-card-chip"></div>
+            <div class="v-card-logo" style="color: #ff9900; font-style: normal;">Mastercard</div>
+          </div>
+          <div class="v-card-number">**** **** **** 8812</div>
+          <div class="v-card-bottom">
+            <div>
+              <div class="v-card-label">Card Holder</div>
+              <div class="v-card-value">NGUON YONGBIN</div>
+            </div>
+            <div>
+              <div class="v-card-label">Expires</div>
+              <div class="v-card-value">05/26</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Quick Actions -->
+      <div class="card-actions">
+        <div class="c-action-btn" onclick="showToast('❄️ Card Frozen Temporarily')">
+          <div class="c-action-icon" style="color:#007aff;">❄️</div>
+          <div class="c-action-lbl">Freeze</div>
+        </div>
+        <div class="c-action-btn" onclick="showToast('⚙️ Card Settings')">
+          <div class="c-action-icon" style="color:#5a4a2a;">⚙️</div>
+          <div class="c-action-lbl">Settings</div>
+        </div>
+        <div class="c-action-btn" onclick="showToast('👁️ Card Details Revealed')">
+          <div class="c-action-icon" style="color:#2d8c4e;">👁️</div>
+          <div class="c-action-lbl">Details</div>
+        </div>
+        <div class="c-action-btn" onclick="showToast('📈 Limits Adjusted')">
+          <div class="c-action-icon" style="color:#c8272d;">📈</div>
+          <div class="c-action-lbl">Limits</div>
+        </div>
+      </div>
+
+      <!-- Recent Transactions -->
+      <div class="card-history">
+        <div class="ch-header">Recent Transactions</div>
+        <div class="ch-item" onclick="showToast('Starbucks Receipt')">
+          <div class="ch-info">
+            <div class="ch-icon">☕</div>
+            <div class="ch-desc">
+              <h4>Starbucks</h4>
+              <p>Today, 08:30 AM</p>
+            </div>
+          </div>
+          <div class="ch-amount">-$4.50</div>
+        </div>
+        <div class="ch-item" onclick="showToast('Aeon Mall Receipt')">
+          <div class="ch-info">
+            <div class="ch-icon">🛒</div>
+            <div class="ch-desc">
+              <h4>Aeon Mall</h4>
+              <p>Yesterday, 18:45</p>
+            </div>
+          </div>
+          <div class="ch-amount">-$42.10</div>
+        </div>
+        <div class="ch-item" onclick="showToast('Legend Cinema Receipt')">
+          <div class="ch-info">
+            <div class="ch-icon">🎬</div>
+            <div class="ch-desc">
+              <h4>Legend Cinema</h4>
+              <p>Oct 12, 19:20</p>
+            </div>
+          </div>
+          <div class="ch-amount">-$12.00</div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- ══════════════════════════════
+       PAYMENT SCREEN (after scan)
+  ══════════════════════════════════ -->
+  <div class="screen" id="screen-payment">
+    <div class="pay-header">
+      <button class="back-btn" onclick="goTo('home')">←</button>
+      <span class="pay-header-title">Confirm Payment</span>
+    </div>
+    <div class="pay-body">
+      <!-- Recipient info from QR -->
+      <div class="scanned-card">
+        <div class="scanned-label">Paying to</div>
+        <div class="scanned-name" id="pay-name">—</div>
+        <div class="scanned-account" id="pay-account">—</div>
+        <div style="display:flex;gap:8px;align-items:center;margin-top:4px;">
+          <span class="scanned-bank">🏦 ABA Bank</span>
+          <span id="pay-qr-amount-badge" style="display:none;background:rgba(45,140,78,0.12);color:#2d8c4e;padding:3px 10px;border-radius:8px;font-size:11px;font-weight:700;"></span>
+        </div>
+      </div>
+
+      <!-- Amount display + currency toggle -->
+      <div class="amount-section">
+        <div class="amount-label-row">
+          <span class="amount-label">Enter Amount</span>
+          <div class="currency-toggle">
+            <button class="cur-btn active" id="cur-khr" onclick="setCurrency('KHR')">KHR</button>
+            <button class="cur-btn" id="cur-usd" onclick="setCurrency('USD')">USD</button>
+          </div>
+        </div>
+        <div class="big-amount-display">
+          <div class="big-amount-cur" id="pay-cur-label">Riel (KHR)</div>
+          <div class="big-amount-val" id="pay-amount-display">0</div>
+          <div class="big-amount-usd" id="pay-convert-display">≈ $0.00 USD</div>
+        </div>
+      </div>
+
+      <!-- Numpad -->
+      <div class="numpad">
+        <button class="num-key" onclick="payNumPress('1')">1</button>
+        <button class="num-key" onclick="payNumPress('2')">2</button>
+        <button class="num-key" onclick="payNumPress('3')">3</button>
+        <button class="num-key" onclick="payNumPress('4')">4</button>
+        <button class="num-key" onclick="payNumPress('5')">5</button>
+        <button class="num-key" onclick="payNumPress('6')">6</button>
+        <button class="num-key" onclick="payNumPress('7')">7</button>
+        <button class="num-key" onclick="payNumPress('8')">8</button>
+        <button class="num-key" onclick="payNumPress('9')">9</button>
+        <button class="num-key" onclick="payNumPress('.')">.</button>
+        <button class="num-key" onclick="payNumPress('0')">0</button>
+        <button class="num-key del" onclick="payNumDel()">⌫</button>
+      </div>
+
+      <button class="pay-confirm-btn" id="pay-confirm-btn" onclick="confirmPayment()" disabled>
+        💳 Pay Now
+      </button>
+    </div>
+  </div>
+
+  <!-- ══════════════════════════════
+       SUCCESS SCREEN
+  ══════════════════════════════════ -->
+  <div class="screen" id="screen-success">
+    <div class="success-body">
+      <div class="success-circle">✓</div>
+      <div class="success-title">Payment Sent!</div>
+      <div class="success-msg">Your payment was processed successfully.</div>
+      <div class="success-amount-box">
+        <div class="success-amount-label">Amount Sent</div>
+        <div class="success-amount-val" id="success-amount">—</div>
+        <div class="success-to" id="success-to">—</div>
+      </div>
+      <div class="success-ref" id="success-ref">Ref: —</div>
+      <button class="success-done-btn" onclick="goTo('home')">✓ Done</button>
+      <button class="success-scan-again" onclick="requirePin('scan')">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: -3px; margin-right: 4px;"><rect x="3" y="3" width="7" height="7"></rect><rect x="14" y="3" width="7" height="7"></rect><rect x="14" y="14" width="7" height="7"></rect><rect x="3" y="14" width="7" height="7"></rect></svg>
+        Scan Another QR
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- Modal -->
+<div class="modal-overlay" id="modal-overlay">
+  <div class="modal">
+    <div class="modal-icon" id="modal-icon">💸</div>
+    <div class="modal-title" id="modal-title">Confirm</div>
+    <div class="modal-msg" id="modal-msg"></div>
+    <div class="modal-actions">
+      <button class="action-btn secondary" onclick="closeModal()">Cancel</button>
+      <button class="action-btn primary" id="modal-confirm">Confirm</button>
+    </div>
+  </div>
+</div>
+
+<!-- Toast -->
+<div class="toast" id="toast"></div>
+
+<script>
+// ─────────────────────────────────────────────────────────
+//  STATE
+// ─────────────────────────────────────────────────────────
+let navHistory      = ['home'];
+let cameraStream    = null;
+let scanInterval    = null;
+let scanLocked      = false;
+let payAmount       = '';
+let payCurrency     = 'KHR';
+let payRecipient    = { name: '', account: '', bank: '' };
+let balanceVisible  = true;
+let isKhrPrimary    = true;
+let torchEnabled    = false;
+let currentPin      = '';
+let pendingDestination = '';
+
+const RATE = 4100; // KHR per USD
+const CORRECT_PIN  = '1111';
+
+// ─────────────────────────────────────────────────────────
+//  NAVIGATION
+// ─────────────────────────────────────────────────────────
+function goTo(id) {
+  document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+  document.getElementById('screen-' + id).classList.add('active');
+  navHistory.push(id);
+}
+function goBack() {
+  navHistory.pop();
+  goTo(navHistory[navHistory.length - 1] || 'home');
+}
+
+// ─────────────────────────────────────────────────────────
+//  CAMERA & QR SCANNING
+// ─────────────────────────────────────────────────────────
+async function startCamera() {
+  scanLocked = false;
+  document.getElementById('cam-denied').classList.remove('show');
+  setHint('Point camera at a QR code', '');
+
+  try {
+    // Stop any existing stream first
+    stopCamera();
+    
+    // Reset torch UI
+    document.getElementById('torch-btn').classList.remove('active');
+
+    const constraints = {
+      video: {
+        facingMode: { ideal: 'environment' }, // back camera on mobile
+        width:  { ideal: 1280 },
+        height: { ideal: 720 }
+      }
+    };
+    const stream = await navigator.mediaDevices.getUserMedia(constraints);
+    cameraStream = stream;
+    const video = document.getElementById('camera-video');
+    video.srcObject = stream;
+    await video.play();
+
+    // Start scanning loop
+    scanInterval = setInterval(scanFrame, 250);
+
+  } catch (err) {
+    console.error('Camera error:', err);
+    if (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError') {
+      document.getElementById('cam-denied').classList.add('show');
+    } else {
+      setHint('❌ Camera unavailable. Use manual entry.', 'error');
+    }
+  }
+}
+
+function stopCamera() {
+  if (scanInterval) { clearInterval(scanInterval); scanInterval = null; }
+  if (cameraStream) {
+    torchEnabled = false;
+    document.getElementById('torch-btn').classList.remove('active');
+    cameraStream.getTracks().forEach(t => t.stop());
+    cameraStream = null;
+  }
+  const video = document.getElementById('camera-video');
+  video.srcObject = null;
+}
+
+function scanFrame() {
+  if (scanLocked) return;
+  const video  = document.getElementById('camera-video');
+  const canvas = document.getElementById('scan-canvas');
+  if (!video.videoWidth) return;
+
+  canvas.width  = video.videoWidth;
+  canvas.height = video.videoHeight;
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+  const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  const code = jsQR(imageData.data, imageData.width, imageData.height, {
+    inversionAttempts: 'dontInvert'
+  });
+
+  if (code) {
+    scanLocked = true;
+    handleQRResult(code.data);
+  }
+}
+
+// Toggle flashlight
+async function toggleFlashlight() {
+  if (!cameraStream) return;
+  const track = cameraStream.getVideoTracks()[0];
+  const capabilities = track.getCapabilities();
+  
+  // Check if device supports torch
+  if (!capabilities.torch) {
+    showToast('⚠️ Flashlight is not supported on this device');
+    return;
+  }
+  
+  try {
+    torchEnabled = !torchEnabled;
+    await track.applyConstraints({
+      advanced: [{ torch: torchEnabled }]
+    });
+    document.getElementById('torch-btn').classList.toggle('active', torchEnabled);
+  } catch (err) {
+    console.error('Torch error:', err);
+    showToast('⚠️ Could not toggle flashlight');
+  }
+}
+
+// Handle gallery image upload
+function handleImageUpload(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+
+  const reader = new FileReader();
+  reader.onload = (e) => {
+    const img = new Image();
+    img.onload = () => {
+      const canvas = document.createElement('canvas');
+      const ctx = canvas.getContext('2d');
+      canvas.width = img.width; canvas.height = img.height;
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      
+      const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      const code = jsQR(imageData.data, imageData.width, imageData.height, { inversionAttempts: 'dontInvert' });
+      
+      if (code) { scanLocked = true; handleQRResult(code.data); }
+      else { showToast('❌ No valid QR code found in this image'); }
+      event.target.value = ''; // reset input
+    };
+    img.src = e.target.result;
+  };
+  reader.readAsDataURL(file);
+}
+
+// ─────────────────────────────────────────────────────────
+//  PIN LOGIC
+// ─────────────────────────────────────────────────────────
+function requirePin(destination) {
+  pendingDestination = destination;
+  currentPin = '';
+  updatePinDisplay();
+  goTo('pin');
+}
+
+function pinNumPress(n) {
+  if (currentPin.length < 4) {
+    currentPin += n;
+    updatePinDisplay();
+    if (currentPin.length === 4) {
+      setTimeout(verifyPin, 150);
+    }
+  }
+}
+
+function pinNumDel() {
+  if (currentPin.length > 0) {
+    currentPin = currentPin.slice(0, -1);
+    updatePinDisplay();
+  }
+}
+
+function updatePinDisplay() {
+  const dots = document.querySelectorAll('#pin-dots .pin-dot');
+  dots.forEach((dot, index) => {
+    dot.classList.toggle('filled', index < currentPin.length);
+  });
+}
+
+function verifyPin() {
+  if (currentPin === CORRECT_PIN) {
+    navHistory.pop(); // Remove 'pin' from history so back button works nicely
+    if (pendingDestination === 'scan') { goTo('scan'); startCamera(); }
+    else { goTo(pendingDestination); }
+  } else {
+    const dotsContainer = document.getElementById('pin-dots');
+    dotsContainer.classList.add('pin-error');
+    showToast('❌ Incorrect PIN');
+    setTimeout(() => { dotsContainer.classList.remove('pin-error'); currentPin = ''; updatePinDisplay(); }, 400);
+  }
+}
+
+// ─────────────────────────────────────────────────────────
+//  QR RESULT HANDLER
+//  Parses various QR formats:
+//  1. ABA QR  → "ABA|Sovanna Chan|000123456789|5000"
+//  2. URL     → "https://pay.aba.com.kh?name=...&acc=...&amount=..."
+//  3. Plain   → any text treated as account/name
+//  4. JSON    → {"name":"...","account":"...","amount":...}
+// ─────────────────────────────────────────────────────────
+function handleQRResult(raw) {
+  setHint('✅ QR Detected!', 'success');
+  stopCamera();
+
+  let name    = '';
+  let account = '';
+  let amount  = '';
+  let bank    = 'ABA Bank';
+
+  try {
+    // Try JSON
+    const j = JSON.parse(raw);
+    name    = j.name    || j.recipient || '';
+    account = j.account || j.acc       || j.number || '';
+    amount  = j.amount  || '';
+    bank    = j.bank    || 'ABA Bank';
+  } catch (_) {
+    // Try pipe-separated  ABA|Name|Account|Amount
+    if (raw.includes('|')) {
+      const parts = raw.split('|');
+      bank    = parts[0] || 'ABA Bank';
+      name    = parts[1] || '';
+      account = parts[2] || '';
+      amount  = parts[3] || '';
+    }
+    // Try URL query string
+    else if (raw.startsWith('http')) {
+      try {
+        const url    = new URL(raw);
+        name    = url.searchParams.get('name')    || url.searchParams.get('recipient') || '';
+        account = url.searchParams.get('acc')     || url.searchParams.get('account')  || '';
+        amount  = url.searchParams.get('amount')  || '';
+        bank    = url.searchParams.get('bank')    || 'ABA Bank';
+      } catch (_) { name = raw; }
+    }
+    // Plain text — use as name/account
+    else {
+      // If numeric-looking, treat as account number
+      if (/^\d[\d\s]{5,}$/.test(raw.trim())) {
+        account = raw.trim();
+        name    = 'Account Holder';
+      } else {
+        name = raw.trim() || 'Unknown';
+      }
+    }
+  }
+
+  // Fallback values
+  if (!name)    name    = 'QR Recipient';
+  if (!account) account = '000 ' + Math.floor(Math.random()*900+100) + ' ' + Math.floor(Math.random()*900+100) + ' ' + Math.floor(Math.random()*900+100);
+
+  payRecipient = { name, account, bank };
+
+  // Show on payment screen
+  document.getElementById('pay-name').textContent    = name;
+  document.getElementById('pay-account').textContent = account;
+
+  // Pre-fill amount if QR included one
+  if (amount && parseFloat(amount) > 0) {
+    payAmount = String(parseFloat(amount));
+    const badge = document.getElementById('pay-qr-amount-badge');
+    badge.textContent = '💰 Amount in QR: ៛' + Number(amount).toLocaleString();
+    badge.style.display = 'inline-block';
+    updatePayDisplay();
+  } else {
+    payAmount = '';
+    document.getElementById('pay-qr-amount-badge').style.display = 'none';
+    updatePayDisplay();
+  }
+
+  setTimeout(() => goTo('payment'), 500);
+}
+
+// Manual entry (when no camera)
+function openManualEntry() {
+  stopCamera();
+  payRecipient = { name: 'Manual Entry', account: 'Enter account number', bank: 'ABA Bank' };
+  document.getElementById('pay-name').textContent    = 'Manual Entry';
+  document.getElementById('pay-account').textContent = 'No QR scanned';
+  document.getElementById('pay-qr-amount-badge').style.display = 'none';
+  payAmount = '';
+  updatePayDisplay();
+  goTo('payment');
+}
+
+// Triggered when selecting a contact from Favorites
+function payFavorite(name, account, bank) {
+  payRecipient = { name, account, bank };
+  document.getElementById('pay-name').textContent    = name;
+  document.getElementById('pay-account').textContent = account;
+  
+  // Hide QR amount badge since this is manually triggered
+  document.getElementById('pay-qr-amount-badge').style.display = 'none';
+  
+  payAmount = '';
+  updatePayDisplay();
+  goTo('payment');
+}
+
+// ─────────────────────────────────────────────────────────
+//  PAYMENT SCREEN LOGIC
+// ─────────────────────────────────────────────────────────
+function setCurrency(cur) {
+  payCurrency = cur;
+  document.getElementById('cur-khr').classList.toggle('active', cur === 'KHR');
+  document.getElementById('cur-usd').classList.toggle('active', cur === 'USD');
+  document.getElementById('pay-cur-label').textContent = cur === 'KHR' ? 'Riel (KHR)' : 'US Dollar (USD)';
+  payAmount = '';
+  updatePayDisplay();
+}
+
+function payNumPress(ch) {
+  if (ch === '.' && payAmount.includes('.')) return;
+  if (payAmount.length >= 12) return;
+  payAmount += ch;
+  updatePayDisplay();
+}
+function payNumDel() {
+  payAmount = payAmount.slice(0, -1);
+  updatePayDisplay();
+}
+
+function updatePayDisplay() {
+  const num = parseFloat(payAmount) || 0;
+  const el  = document.getElementById('pay-amount-display');
+  const btn = document.getElementById('pay-confirm-btn');
+  const conv= document.getElementById('pay-convert-display');
+
+  if (payAmount) {
+    el.classList.add('has-value');
+    if (payCurrency === 'KHR') {
+      el.textContent  = '៛ ' + Number(parseInt(payAmount)).toLocaleString() + (payAmount.includes('.') ? '.' + (payAmount.split('.')[1] || '') : '');
+      conv.textContent = '≈ $' + (num / RATE).toFixed(2) + ' USD';
+    } else {
+      el.textContent  = '$ ' + payAmount;
+      conv.textContent = '≈ ៛' + Math.round(num * RATE).toLocaleString() + ' KHR';
+    }
+  } else {
+    el.classList.remove('has-value');
+    el.textContent   = '0';
+    conv.textContent = payCurrency === 'KHR' ? '≈ $0.00 USD' : '≈ ៛0 KHR';
+  }
+
+  btn.disabled = !(num > 0);
+}
+
+function confirmPayment() {
+  const num = parseFloat(payAmount) || 0;
+  if (!num) return;
+
+  const dispAmt = payCurrency === 'KHR'
+    ? '៛' + Math.round(num).toLocaleString()
+    : '$' + num.toFixed(2);
+
+  document.getElementById('modal-icon').textContent  = '💸';
+  document.getElementById('modal-title').textContent = 'Confirm Payment';
+  document.getElementById('modal-msg').textContent   =
+    `Send ${dispAmt} to\n${payRecipient.name}\n(${payRecipient.account})`;
+  document.getElementById('modal-confirm').textContent = 'Pay Now';
+  document.getElementById('modal-confirm').onclick = () => {
+    closeModal();
+    processPayment(dispAmt);
+  };
+  document.getElementById('modal-overlay').classList.add('open');
+}
+
+function processPayment(dispAmt) {
+  // Show success screen
+  document.getElementById('success-amount').textContent = dispAmt;
+  document.getElementById('success-to').textContent     = 'To: ' + payRecipient.name + ' · ' + payRecipient.account;
+  document.getElementById('success-ref').textContent    = 'Ref: TXN-' + Date.now().toString().slice(-8);
+  payAmount = '';
+  updatePayDisplay();
+  goTo('success');
+}
+
+// ─────────────────────────────────────────────────────────
+//  HELPERS
+// ─────────────────────────────────────────────────────────
+function setHint(msg, type) {
+  const h = document.getElementById('scan-hint');
+  h.textContent = msg;
+  h.className   = 'scan-hint' + (type ? ' ' + type : '');
+}
+
+function swapCurrency() {
+  isKhrPrimary = !isKhrPrimary;
+  updateBalanceDisplay();
+}
+
+function updateBalanceDisplay() {
+  const primEl = document.getElementById('primary-bal');
+  const secEl = document.getElementById('secondary-bal');
+  const eyeBtn = document.getElementById('eye-btn');
+  
+  const eyeOpenSVG = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>';
+  const eyeClosedSVG = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"></path><line x1="1" y1="1" x2="23" y2="23"></line></svg>';
+  
+  if (!balanceVisible) {
+    primEl.textContent = '••••••••';
+    secEl.textContent = '≈ ••••';
+    eyeBtn.innerHTML = eyeClosedSVG;
+    return;
+  }
+
+  eyeBtn.innerHTML = eyeOpenSVG;
+  if (isKhrPrimary) {
+    primEl.textContent = '៛ 61,500,000';
+    secEl.textContent = '≈ $15,000.00 USD';
+  } else {
+    primEl.textContent = '$ 15,000.00';
+    secEl.textContent = '≈ ៛ 61,500,000 KHR';
+  }
+}
+
+function toggleBalance() {
+  balanceVisible = !balanceVisible;
+  updateBalanceDisplay();
+}
+
+function closeModal() {
+  document.getElementById('modal-overlay').classList.remove('open');
+}
+
+let toastTimer;
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 2600);
+}
+
+// ─────────────────────────────────────────────────────────
+//  AUTO-START: open camera when page loads
+// ─────────────────────────────────────────────────────────
+</script>
+</body>
+</html>
